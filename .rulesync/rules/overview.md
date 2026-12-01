@@ -27,6 +27,15 @@ This maintains consistency between English and Japanese documentation.
 See `src/index.ts` and `src/lib.ts` for details.
 These cover the processing flow, merge strategy, backup mechanism, and type definitions.
 
+### Coding Conventions
+
+In TypeScript and JavaScript, declare variables with `const`.
+Choose a style that does not need reassignment.
+
+- To pick a value based on a condition, use a conditional (ternary) operator or a function that returns the value.
+- Build new arrays and objects with `map`, `filter`, `reduce`, spread syntax, and so on.
+- Use `let` only when reassignment truly cannot be avoided, and write the reason in a comment.
+
 ## Security
 
 This tool reads `.claude/settings.local.json` from every project listed in `~/.claude.json`.

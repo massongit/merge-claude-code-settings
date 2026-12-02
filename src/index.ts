@@ -45,7 +45,7 @@ import {
 } from "./lib.js";
 import { version } from "./version.js";
 import type { Interface } from "node:readline";
-import type { MergeSettingsResult, Settings } from "./lib.js";
+import type { ClaudeJSON, MergeSettingsResult, Settings } from "./lib.js";
 
 /**
  * List permissions to be added to global settings and ask the user for confirmation
@@ -152,89 +152,25 @@ async function main(showAllowCommands: boolean, yes: boolean) {
   // Home directory path
   const homeDirPath: string = homedir();
 
-  const claudeJSONPath: string = join(homeDirPath, ".claude.json");
-  let claudeJSON: { projects?: Record<string, unknown> };
-
   // ~/.claude.json
-  try {
-    claudeJSON = JSON.parse(readFileSync(claudeJSONPath, "utf-8"));
-  } catch (error) {
-    const message: string =
-      error instanceof Error ? error.message : String(error);
-    throw new Error(
-      `Failed to read or parse Claude configuration file "${claudeJSONPath}". ` +
-        `Please ensure the file exists and contains valid JSON: ${message}`,
-    );
-  }
+  const claudeJSON: ClaudeJSON = readJSONFile<ClaudeJSON>(
+    join(homeDirPath, ".claude.json"),
+    "Claude configuration file",
+  );
 
   // Global settings file path
   const settingsPath: string = getGlobalSettingsPath(homeDirPath);
 
-  let settings: Settings;
-
   // Global settings (base for merging)
-  try {
-    settings = JSON.parse(readFileSync(settingsPath, "utf-8"));
-  } catch (error) {
-    const message: string =
-      error instanceof Error ? error.message : String(error);
-    throw new Error(
-      `Failed to read or parse global settings file "${settingsPath}". ` +
-        `Please ensure the file exists and contains valid JSON: ${message}`,
-    );
-  }
+  const settings: Settings = readJSONFile<Settings>(
+    settingsPath,
+    "global settings file",
+  );
 
-  const localSettingsRecord: Record<string, Settings> = {};
-
-  // Process each project's local settings
-  for (const [projectPath, project] of Object.entries(
-    claudeJSON.projects ?? {},
-  )) {
-    // Project local settings file path
-    const localSettingsPath: string = getLocalSettingsPath(projectPath);
-
-    // Skip if local settings file doesn't exist
-    if (!existsSync(localSettingsPath)) {
-      continue;
-    }
-
-    const escapedLocalSettingsPath: string =
-      escapeControlCharacters(localSettingsPath);
-
-    // Skip projects that Claude Code itself does not trust
-    if (!isTrustedProject(project)) {
-      console.warn(
-        `Skipping "${escapedLocalSettingsPath}" ` +
-          "because the trust dialog has not been accepted for this project in Claude Code.",
-      );
-      continue;
-    }
-
-    // Skip symbolic links and special files so that files outside the project are not read
-    if (!isRegularFileInProject(projectPath, localSettingsPath)) {
-      console.warn(
-        `Skipping "${escapedLocalSettingsPath}" ` +
-          "because it is not a regular file inside the project, such as a symbolic link.",
-      );
-      continue;
-    }
-
-    // Read local settings
-    const localSettings: Settings | undefined = parseSettings(
-      readFileSync(localSettingsPath, "utf-8"),
-    );
-
-    // Skip invalid local settings so that one project cannot stop the others.
-    // The parser message is not shown because it can contain the file content.
-    if (localSettings === undefined) {
-      console.warn(
-        `Skipping "${escapedLocalSettingsPath}" because it is not valid settings.`,
-      );
-      continue;
-    }
-
-    localSettingsRecord[localSettingsPath] = localSettings;
-  }
+  // Local settings of each project, keyed by the local settings file path
+  const localSettingsRecord: Record<string, Settings> = Object.fromEntries(
+    Object.entries(claudeJSON.projects ?? {}).flatMap(readLocalSettings),
+  );
 
   const mergeResult: MergeSettingsResult = mergeSettings({
     settings,
@@ -289,6 +225,86 @@ async function main(showAllowCommands: boolean, yes: boolean) {
         `Please check file permissions, available disk space, and that the directory exists: ${message}`,
     );
   }
+}
+
+/**
+ * Read and parse a JSON file
+ *
+ * @param filePath - JSON file path
+ * @param description - Description of the file used in the error message
+ * @returns Parsed JSON value
+ */
+function readJSONFile<T>(filePath: string, description: string): T {
+  try {
+    return JSON.parse(readFileSync(filePath, "utf-8"));
+  } catch (error) {
+    const message: string =
+      error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `Failed to read or parse ${description} "${filePath}". ` +
+        `Please ensure the file exists and contains valid JSON: ${message}`,
+    );
+  }
+}
+
+/**
+ * Read a project's local settings
+ *
+ * Projects without a local settings file are skipped.
+ * Projects that cannot be merged safely are skipped with a warning,
+ * so that one project cannot stop the others
+ *
+ * @param projectEntry - Pair of the project path and its entry in ~/.claude.json
+ * @returns Array with a pair of the local settings file path and its settings, or an empty array if skipped
+ */
+function readLocalSettings([projectPath, project]: [string, unknown]): [
+  string,
+  Settings,
+][] {
+  // Project local settings file path
+  const localSettingsPath: string = getLocalSettingsPath(projectPath);
+
+  // Skip if local settings file doesn't exist
+  if (!existsSync(localSettingsPath)) {
+    return [];
+  }
+
+  const escapedLocalSettingsPath: string =
+    escapeControlCharacters(localSettingsPath);
+
+  // Skip projects that Claude Code itself does not trust
+  if (!isTrustedProject(project)) {
+    console.warn(
+      `Skipping "${escapedLocalSettingsPath}" ` +
+        "because the trust dialog has not been accepted for this project in Claude Code.",
+    );
+    return [];
+  }
+
+  // Skip symbolic links and special files so that files outside the project are not read
+  if (!isRegularFileInProject(projectPath, localSettingsPath)) {
+    console.warn(
+      `Skipping "${escapedLocalSettingsPath}" ` +
+        "because it is not a regular file inside the project, such as a symbolic link.",
+    );
+    return [];
+  }
+
+  // Read local settings
+  const localSettings: Settings | undefined = parseSettings(
+    readFileSync(localSettingsPath, "utf-8"),
+  );
+
+  // Skip invalid local settings.
+  // The parser message is not shown because it can contain the file content.
+  if (localSettings === undefined) {
+    console.warn(
+      `Skipping "${escapedLocalSettingsPath}" because it is not valid settings.`,
+    );
+    return [];
+  }
+
+  return [[localSettingsPath, localSettings]];
 }
 
 // Parse command line arguments

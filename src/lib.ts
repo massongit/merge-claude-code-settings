@@ -29,6 +29,13 @@ export interface MergeSettingsResult {
 }
 
 /**
+ * Claude configuration (~/.claude.json)
+ */
+export interface ClaudeJSON {
+  projects?: Record<string, unknown>;
+}
+
+/**
  * Get the .claude directory path in a home or project directory
  *
  * @param dirPath - Home or project directory path

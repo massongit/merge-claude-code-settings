@@ -71,9 +71,7 @@ jobs:
           echo "published_commit=$PUBLISHED_COMMIT" >> "$GITHUB_OUTPUT"
       - name: Verify that no other commit is published as this version
         if: >-
-          env.CHANGED == 'true' &&
-          !contains(steps.npm.outputs.published_commit, 'No matching version found') &&
-          steps.npm.outputs.published_commit != format('"{0}"', github.sha)
+          env.CHANGED == 'true' && !contains(steps.npm.outputs.published_commit, 'No matching version found') && steps.npm.outputs.published_commit != format('"{0}"', github.sha)
         env:
           PUBLISHED_COMMIT: ${{ steps.npm.outputs.published_commit }}
         run: |

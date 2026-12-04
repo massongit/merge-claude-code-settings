@@ -61,8 +61,26 @@ jobs:
         with:
           node-version: lts/*
           package-manager-cache: false
-      - run: npm publish --provenance --registry https://registry.npmjs.org/
+      # Skip if this commit is already published, so a failed run can be re-run
+      - name: Publish to npm
         if: env.CHANGED == 'true'
+        run: |
+          PACKAGE="$(bun -p 'require("./package.json").name')@${PACKAGE_VERSION#v}"
+          PUBLISHED_COMMIT="$(bun pm view "$PACKAGE" gitHead --json --registry https://registry.npmjs.org/)" || true
+
+          case "$PUBLISHED_COMMIT" in
+            '{ "error": "No matching version found",'*)
+              # bun publish supports neither provenance nor OIDC authentication
+              npm publish --provenance --registry https://registry.npmjs.org/
+              ;;
+            "\"$GITHUB_SHA\"")
+              echo "Already published, skipping"
+              ;;
+            *)
+              echo "::error::Not published. If the following is a commit, it is already published as this version, so re-run the job for it. Otherwise, checking npm failed: $PUBLISHED_COMMIT"
+              exit 1
+              ;;
+          esac
       - name: Create release
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         if: env.CHANGED == 'true'

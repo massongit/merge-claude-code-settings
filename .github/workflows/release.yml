@@ -65,15 +65,15 @@ jobs:
       - name: Publish to npm
         if: env.CHANGED == 'true'
         run: |
-          PACKAGE="$(jq -r .name package.json)@${PACKAGE_VERSION#v}"
-          VIEW_OUTPUT="$(npm view "$PACKAGE" gitHead --json --registry https://registry.npmjs.org/)" || true
-          PUBLISHED_COMMIT="$(echo "$VIEW_OUTPUT" | jq -r 'if type == "object" then .error.code else . end')"
+          PACKAGE="$(bun -p 'require("./package.json").name')@${PACKAGE_VERSION#v}"
+          PUBLISHED_COMMIT="$(bun pm view "$PACKAGE" gitHead --json --registry https://registry.npmjs.org/)" || true
 
           case "$PUBLISHED_COMMIT" in
-            E404)
+            '{ "error": "No matching version found",'*)
+              # bun publish supports neither provenance nor OIDC authentication
               npm publish --provenance --registry https://registry.npmjs.org/
               ;;
-            "$GITHUB_SHA")
+            "\"$GITHUB_SHA\"")
               echo "Already published, skipping"
               ;;
             *)
